@@ -108,6 +108,7 @@ module.exports = {
   validOrigin() { return true; },
   profile(req) {
     const tool = new URL(req.url, 'http://local').searchParams.get('tool');
+    if (tool === 'plain') return { requireDirectory: false, label: 'Plain shell' };
     if (tool !== 'demo') throw new Error('Unknown tool');
     return {
       requireDirectory: true, label: 'Open Demo Tool', home: WORK, defaultDirectory: '',
@@ -116,6 +117,7 @@ module.exports = {
     };
   },
   select(session, data) {
+    if (data.toolId === 'plain') { session.owner = 'test-owner'; session.toolId = 'plain'; return; }
     if (data.toolId !== 'demo') throw new Error('Unknown tool');
     if (!data.cwd || !String(data.cwd).startsWith(WORK + '/')) throw new Error('That folder is outside the workspace');
     session.owner = 'test-owner';
@@ -258,6 +260,62 @@ module.exports = {
       assert.notStrictEqual((await dialog(unknown)).status, 'Connected');
     });
     await unknown.close();
+
+    // ── Close pressed while the page is still asking for its profile ─────────
+    // The answer is held back on purpose, so Close always lands before it.
+    const sessions = async () => (await (await fetch(`${BASE}/health`)).json()).sessions;
+    const status = (page) => page.evaluate(() => document.querySelector('#status').textContent.trim());
+    async function openHeld(query, holdMs) {
+      const page = await browser.newPage();
+      await page.setViewport(PHONE);
+      await page.setRequestInterception(true);
+      page.on('request', (request) => {
+        if (new URL(request.url()).pathname === '/session-profile') setTimeout(() => request.continue().catch(() => {}), holdMs);
+        else request.continue().catch(() => {});
+      });
+      await page.goto(`${BASE}/${query}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction('window.__terminalOne', { timeout: 20000 });
+      return page;
+    }
+
+    await check('Close while the profile is still loading starts no shell, and Reconnect then starts one', async () => {
+      const before = await sessions();
+      const page = await openHeld('?tool=plain', 1500);
+      await page.evaluate(() => document.querySelector('#closeBtn').click());
+      await wait(3000);
+      assert.strictEqual(await page.evaluate(() => window.__terminalOne.dimensions()), null, 'a terminal was opened after Close');
+      assert.notStrictEqual(await status(page), 'Connected', 'the page says Connected after Close');
+      assert.strictEqual(await sessions(), before, 'a shell was started after Close');
+      await page.evaluate(() => document.querySelector('#reconnectBtn').click());
+      await page.waitForFunction(() => document.querySelector('#status').textContent.trim() === 'Connected', { timeout: 10000 });
+      assert.strictEqual(await sessions(), before + 1, 'Reconnect should start exactly one shell');
+      await page.close();
+    });
+
+    await check('Close while the profile is still loading opens no chooser, and Reconnect then asks', async () => {
+      const page = await openHeld('?tool=demo', 1500);
+      await page.evaluate(() => document.querySelector('#closeBtn').click());
+      await wait(3000);
+      const after = await dialog(page);
+      assert.strictEqual(after.open, false, 'the chooser opened after Close');
+      assert.strictEqual(after.inert, false, 'the page was left unusable');
+      await page.evaluate(() => document.querySelector('#reconnectBtn').click());
+      await page.waitForSelector('#workspaceModal.open', { timeout: 10000 });
+      await page.close();
+    });
+
+    await check('Close then Reconnect at once, with the first answer still on its way, starts one shell', async () => {
+      const before = await sessions();
+      const page = await openHeld('?tool=plain', 1500);
+      await page.evaluate(() => { document.querySelector('#closeBtn').click(); document.querySelector('#reconnectBtn').click(); });
+      await page.waitForFunction(() => document.querySelector('#status').textContent.trim() === 'Connected', { timeout: 10000 });
+      await wait(2500);
+      assert.strictEqual(await sessions(), before + 1, 'one Reconnect is one shell');
+      assert.strictEqual(await status(page), 'Connected');
+      await run(page, 'echo still-$((20+2))', 'still-22');
+      await page.close();
+    });
+
     await first.close();
   } catch (error) {
     failed += 1;

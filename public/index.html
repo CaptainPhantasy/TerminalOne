@@ -515,7 +515,7 @@
   import { FitAddon } from '/node_modules/@xterm/addon-fit/lib/addon-fit.mjs';
  import { WebLinksAddon } from '/node_modules/@xterm/addon-web-links/lib/addon-web-links.mjs';
  import { InputGuard, bindInputGuard } from './input-guard.mjs';
- import { createInputDeck, trackViewport } from './input-deck.mjs';
+ import { createInputDeck, trackViewport, watchPaste } from './input-deck.mjs';
 
   // ── Theme catalog ─────────────────────────────────────────────────────────
   // Stable preference keys map to calm studio palettes. Existing saved choices
@@ -948,6 +948,8 @@
   sendInputFn = (data) => guard.send(data);
 
   addTerminalResource(bindInputGuard(term, guard));
+  // The browser's own Paste is not typing: held modifiers leave it alone.
+  addTerminalResource(watchPaste(term.element));
 
    // Take focus on load where there is no touchscreen, so the very first
    // keypress reaches the terminal. A tablet would get its on-screen keyboard
@@ -1068,6 +1070,7 @@
   // Without a policy the server answers { requireDirectory: false } and this
   // dialog never opens.
   let workspaceSelection = null;
+  let cancelWorkspaceChoice = null; // dismisses the chooser while it is open
   function chooseWorkspace(profile) {
    if (workspaceSelection) return workspaceSelection;
    const base = profile.defaultDirectory || profile.home || '';
@@ -1098,10 +1101,11 @@
      form.removeEventListener('submit', submit); cancel.removeEventListener('click', abort);
      form.removeEventListener('keydown', keys);
      $('#workspaceModal').classList.remove('open'); $('.app-shell').inert = false;
-     workspaceSelection = null; resolve(value);
+     workspaceSelection = null; cancelWorkspaceChoice = null; resolve(value);
     };
     const submit = (event) => { event.preventDefault(); const value = $('#workspacePath').value.trim(); if (value) finish(value); };
     const abort = () => finish(null);
+    cancelWorkspaceChoice = abort;
     const keys = (event) => { if (event.key === 'Escape') { event.preventDefault(); abort(); } };
     form.addEventListener('submit', submit); cancel.addEventListener('click', abort);
     form.addEventListener('keydown', keys);
@@ -1118,6 +1122,11 @@
    }, delay);
   }
 
+  // Close counts up. A connect() that was still waiting for the server's
+  // answer, or for a folder, when Close was pressed belongs to the earlier
+  // count: it must not go on to open a terminal the person just closed.
+  let closeCount = 0;
+
   async function connect() {
    // Connected with a shell: nothing to do. Connected but with no folder (the
    // deployment refused the last one): go on, ask again, and start over.
@@ -1129,6 +1138,8 @@
    }
 
    userInitiatedClose = false;
+   const startedAt = closeCount;
+   const closedMeanwhile = () => startedAt !== closeCount;
 
    // Ask the server, once per tab, whether a folder must be chosen first.
    if (selectedCwd === null) {
@@ -1138,20 +1149,24 @@
      let response;
      try { response = await fetch('/session-profile' + location.search, { cache: 'no-store' }); }
      catch (_) {
+      if (closedMeanwhile()) return;
       // The server could not be reached at all: treat it like a dropped connection.
       showBanner('Cannot reach the server', 'error');
       updateStatus('Disconnected', 'error');
       scheduleReconnect();
       return;
      }
+     if (closedMeanwhile()) return;
      if (!response.ok) {
       showBanner('Private access or tool profile unavailable', 'error');
       updateStatus('Access required', 'error');
       return;
      }
      const profile = await response.json();
+     if (closedMeanwhile()) return;
      if (profile.requireDirectory) {
       const chosen = await chooseWorkspace(profile);
+      if (closedMeanwhile()) return;
       if (!chosen) {
        showBanner('Choose a project folder to start. Reconnect opens the chooser again.', 'error');
        updateStatus('No folder chosen', 'error');
@@ -1163,11 +1178,13 @@
       selectedCwd = '';
      }
     } catch (_) {
+     if (closedMeanwhile()) return;
      showBanner('The server sent a session profile this page cannot read', 'error');
      updateStatus('Access required', 'error');
      return;
     } finally {
-     profileLookup = false;
+     // After a Close the flag belongs to whichever connect() came next.
+     if (!closedMeanwhile()) profileLookup = false;
     }
    }
 
@@ -1219,6 +1236,11 @@
   function closeConnection() {
    userInitiatedClose = true;
    reconnectAttempts = 0;
+   // A connect() still waiting for the session profile, or for a folder to be
+   // chosen, stops here: Close means no shell until the person asks again.
+   closeCount += 1;
+   profileLookup = false;
+   if (cancelWorkspaceChoice) cancelWorkspaceChoice();
 
    // Explicit close must never resume: clear the saved session id first, and
    // the chosen folder with it, so the next shell asks again.

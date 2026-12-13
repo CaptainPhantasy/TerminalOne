@@ -317,6 +317,20 @@ async function openPage(browser, viewport, userAgent, { lateFontMs = 0 } = {}) {
       assert.deepStrictEqual(tab, [`${ESC}[Z`], 'Shift+Tab');
     });
 
+    await check('phone: a held modifier applies to an arrow or Tab from a real keyboard, and that key uses it up', async () => {
+      await tapKey(phone, 'alt');
+      const word = await sentAfter(phone, () => phone.keyboard.press('ArrowLeft'));
+      assert.deepStrictEqual(word, [`${ESC}[1;3D`], `Alt then the keyboard's Left sent ${JSON.stringify(word)}`);
+      const alt = await phone.evaluate(() => document.querySelector('#inputDeck [data-key="alt"]').getAttribute('aria-pressed'));
+      assert.strictEqual(alt, 'false', 'the arrow should have used Alt up');
+      const plain = await sentAfter(phone, () => phone.keyboard.type('x'));
+      assert.deepStrictEqual(plain, ['x'], 'the letter after it is plain');
+      await sentAfter(phone, () => phone.keyboard.press('Backspace'));
+      await tapKey(phone, 'shift');
+      const back = await sentAfter(phone, () => phone.keyboard.press('Tab'));
+      assert.deepStrictEqual(back, [`${ESC}[Z`], `Shift then the keyboard's Tab sent ${JSON.stringify(back)}`);
+    });
+
     await check('phone: function keys and Ctrl chords are one swipe and one tap away', async () => {
       const f5 = await sentAfter(phone, () => tapKey(phone, 'f5'));
       assert.deepStrictEqual(f5, [`${ESC}[15~`]);
@@ -337,6 +351,26 @@ async function openPage(browser, viewport, userAgent, { lateFontMs = 0 } = {}) {
       assert(pasted.join('').includes('echo deck-$((40+2))'), `paste sent ${JSON.stringify(pasted)}`);
       await phone.keyboard.press('Enter');
       await phone.waitForFunction(() => /^deck-42\s*$/m.test(window.__terminalOne.text()), { timeout: 8000 });
+    });
+
+    await check('phone: the browser\'s own Paste is not typing, so a held Ctrl leaves it alone', async () => {
+      // cat takes its input raw, so a pasted character arrives as itself.
+      await phone.keyboard.type('cat');
+      await phone.keyboard.press('Enter');
+      await wait(500);
+      await tapKey(phone, 'ctrl');
+      const pasted = await sentAfter(phone, () => phone.evaluate(() => {
+        const data = new DataTransfer();
+        data.setData('text/plain', 'c');
+        document.querySelector('#terminal .xterm-helper-textarea')
+          .dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      }));
+      assert.deepStrictEqual(pasted, ['c'], `a pasted "c" was sent as ${JSON.stringify(pasted)}`);
+      const ctrl = await phone.evaluate(() => document.querySelector('#inputDeck [data-key="ctrl"]').getAttribute('aria-pressed'));
+      assert.strictEqual(ctrl, 'true', 'Ctrl is still waiting for a key');
+      const stop = await sentAfter(phone, () => phone.keyboard.type('c'));
+      assert.deepStrictEqual(stop, ['\x03'], 'the typed c is Ctrl+C, and it ends cat');
+      await wait(300);
     });
 
     await check('phone: Copy shows the terminal text and copies it', async () => {
