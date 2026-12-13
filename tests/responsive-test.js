@@ -132,7 +132,7 @@ async function checkViewport(browser, vp) {
     const m = await pg.evaluate(() => {
       const sh = document.querySelector('.app-shell');
       const cont = document.querySelector('.terminal-container');
-      const keybar = document.querySelector('#keybarIpad');
+      const keybar = document.querySelector('#inputDeck');
       const footer = document.querySelector('.terminal-footer');
       const header = document.querySelector('.terminal-header');
       const term = document.querySelector('#terminal');
@@ -190,7 +190,7 @@ async function checkViewport(browser, vp) {
     await pg.waitForFunction(() => !!document.querySelector('.t1-chrome-fab'), { timeout: 8000 });
     const fabM = await pg.evaluate(() => {
       const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, width: b.width, height: b.height, display: getComputedStyle(el).display }; };
-      return { fab: r(document.querySelector('.t1-chrome-fab')), key: r(document.querySelector('#keybarIpad .kb-key') || document.querySelector('.kb-key')), vw: window.innerWidth, vh: window.innerHeight };
+      return { fab: r(document.querySelector('.t1-chrome-fab')), key: r([...document.querySelectorAll('#inputDeck .deck-key')].find((el) => el.getBoundingClientRect().height > 0)), vw: window.innerWidth, vh: window.innerHeight };
     });
     assert(fabM.fab && fabM.fab.display !== 'none', `${vp.name}: chrome toggle present`);
     assert(fabM.fab.left >= -1 && fabM.fab.right <= fabM.vw + 1, `${vp.name}: chrome toggle within viewport X (left=${Math.round(fabM.fab.left)}, right=${Math.round(fabM.fab.right)}, vw=${fabM.vw})`);
@@ -221,9 +221,10 @@ async function checkIphone(browser, vp) {
         vw: window.innerWidth, vh: window.innerHeight,
         device: document.body.dataset.device,
         fab: r(document.querySelector('.t1-chrome-fab')),
-        keybar: r(document.querySelector('#keybarIphone')),
-        key: r(document.querySelector('#keybarIphone .kb-key')),
-        ctrlB: r(Array.from(document.querySelectorAll('#keybarIphone .kb-key')).find((b) => b.textContent === 'Ctrl+b')),
+        keybar: r(document.querySelector('#inputDeck')),
+        key: r(document.querySelector('#inputDeck .deck-key')),
+        ctrl: r(document.querySelector('#inputDeck .deck-row-primary [data-key="ctrl"]')),
+        rowOne: document.querySelectorAll('#inputDeck .deck-row-primary .deck-key').length,
         footer: r(document.querySelector('.terminal-footer')),
         docScrollW: document.documentElement.scrollWidth,
         docScrollH: document.documentElement.scrollHeight
@@ -240,7 +241,11 @@ async function checkIphone(browser, vp) {
     // R3: 44pt touch targets.
     assert(m.fab.width >= 44 && m.fab.height >= 44, `${vp.name}: chrome toggle >=44pt (${Math.round(m.fab.width)}x${Math.round(m.fab.height)})`);
     assert(m.key && m.key.height >= 44, `${vp.name}: keybar key >=44pt tall (${Math.round(m.key.height)})`);
-    assert(m.ctrlB && m.ctrlB.width >= 44 && m.ctrlB.height >= 44 && m.ctrlB.left >= 0 && m.ctrlB.right <= m.vw, `${vp.name}: Ctrl+b is a full-size tap target visible without scrolling`);
+    // Ctrl is in row one and applies to the next key, typed or tapped, so
+    // every Ctrl chord (Ctrl+b for herdr and tmux included) is two taps.
+    // Ten keys across, as on the phone keyboard's own top row, 44px tall.
+    assert(m.rowOne >= 10, `${vp.name}: row one holds at least ten keys (${m.rowOne})`);
+    assert(m.ctrl && m.ctrl.width >= 30 && m.ctrl.height >= 44 && m.ctrl.left >= 0 && m.ctrl.right <= m.vw, `${vp.name}: Ctrl is on screen without scrolling, at least 30x44 (${m.ctrl ? Math.round(m.ctrl.width) + 'x' + Math.round(m.ctrl.height) : 'missing'})`);
     // R2: control bar visible + within viewport.
     assert(m.keybar && m.keybar.display === 'flex', `${vp.name}: control bar (keybar) visible`);
     assert(m.keybar.bottom <= m.vh + 1, `${vp.name}: control bar within viewport (bottom=${Math.round(m.keybar.bottom)} ≤ ${m.vh})`);
@@ -249,7 +254,7 @@ async function checkIphone(browser, vp) {
     // R2 under collapse: hiding chrome must NOT hide the control bar.
     const collapsed = await pg.evaluate(() => {
       window.__terminalOneChrome.setCollapsed(true);
-      const kb = document.querySelector('#keybarIphone');
+      const kb = document.querySelector('#inputDeck');
       const hd = document.querySelector('.terminal-header');
       const out = { keybarDisplay: getComputedStyle(kb).display, keybarBottom: kb.getBoundingClientRect().bottom, headerHidden: getComputedStyle(hd).display === 'none', vh: window.innerHeight };
       window.__terminalOneChrome.setCollapsed(false);

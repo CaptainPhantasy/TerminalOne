@@ -107,11 +107,14 @@ export function init(T1) {
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
   });
-  const shortScreen = matchMedia('(max-height: 500px)');
-  shortScreen.addEventListener('change', () => { if (toolsOpen) setToolsOpen(false); });
+  // A narrow portrait phone needs the sheet as much as a short landscape one:
+  // a wrapped toolbar takes three rows there and leaves the terminal a third
+  // of the screen.
+  const compact = matchMedia('(max-height: 500px), (max-width: 640px)');
+  compact.addEventListener('change', () => { if (toolsOpen) setToolsOpen(false); });
   T1.ui.addStyle(`
     .t1-tools-toggle, .t1-tools-done, .t1-tools-backdrop { display: none; }
-    @media (max-height: 500px) {
+    @media (max-height: 500px), (max-width: 640px) {
       .t1-tools-toggle { display: inline-flex; align-items: center; }
       body:not(.t1-tools-open) .t1toolbar { display: none; }
       body.t1-tools-open .t1toolbar {

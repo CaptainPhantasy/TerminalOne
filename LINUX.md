@@ -65,8 +65,41 @@ module.exports = {
 
 No deployment-specific configuration, credentials, or paths are included here.
 
+### What the page does with the profile
+
+The page asks `GET /session-profile` once per browser tab, before it opens a
+shell, and passes its own query string along, so `profile(req)` can answer for
+the tool a link names (`/?tool=<id>`). Without a policy the answer is
+`{ "requireDirectory": false }` and the page connects as it always has.
+
+| Field | Effect in the page |
+|---|---|
+| `requireDirectory` | `true` opens a folder chooser before any shell starts. |
+| `label` | The chooser's title. Default: "Open terminal". |
+| `home` | Named in the help line and the field's example. |
+| `defaultDirectory` | Filled into the field to begin with. |
+| `workspaceDescription` | The help line, in place of the default. |
+| `canCreateDirectory` | Says whether a folder that does not exist yet will be made. The policy does the making; the page only says so. |
+| `availableDirectories` | A list of `{ label, path, readOnly }` shown as buttons; one tap fills the field. |
+
+The chosen folder arrives in `select(session, message)` as `message.cwd`, and
+the tool name as `message.toolId`, on every `shell` request (`toolId` on
+`resume` too). The page only proposes: `select` and `launch` decide. When
+`select` throws, its message is shown above the header and the chooser opens
+again on the next Reconnect.
+
+A page opened for a tool keeps its session and its folder to its own browser
+tab: two cards of the same tool are two shells, and a reload or a dropped
+connection in a tab resumes that tab's shell without asking again. The plain
+page (no `tool`) keeps one session per browser, which survives a closed tab.
+
 ## Tests
 
 `npm run test:linux` starts a server on a temporary Unix socket with a test
 policy module. It checks the socket mode, health, profile, session listing, the
 non-loopback guard, stale-socket refusal, and socket cleanup on shutdown.
+
+`npm run test:chooser` drives the folder chooser in a browser against a server
+with a test policy: the chooser before any shell, a shell in the chosen folder,
+resume after a reload, a second tab with its own shell, a refused folder, Cancel,
+and an unknown tool.
