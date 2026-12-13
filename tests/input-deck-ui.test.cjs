@@ -80,6 +80,7 @@ async function recordInput(page) {
     window.__sent = [];
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function patched(data) {
+      window.__socket = this; // the connection in use, so a test can drop it
       try {
         if (typeof data === 'string') {
           const message = JSON.parse(data);
@@ -155,6 +156,18 @@ async function tapKey(page, id) {
   await wait(60);
   await page.touchscreen.tap(point.x, point.y);
   await wait(80);
+}
+
+/** The middle of a key, for a gesture that is more than a tap. */
+async function keyPoint(page, id) {
+  const point = await page.evaluate((key) => {
+    const button = document.querySelector(`#inputDeck [data-key="${key}"]`);
+    if (!button) return null;
+    const r = button.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, visible: r.height > 0 && r.width > 0 };
+  }, id);
+  assert(point && point.visible, `key ${id} is not on screen`);
+  return point;
 }
 
 async function focusTerminal(page) {
@@ -395,7 +408,73 @@ async function openPage(browser, viewport, userAgent, { lateFontMs = 0 } = {}) {
       await wait(200);
     });
 
-    await check('phone: Copy shows the terminal text and copies it', async () => {
+    await check('phone: a swipe that starts on a key that repeats sends nothing; a tap sends one; a hold repeats', async () => {
+      const at = await keyPoint(phone, 'left');
+      await tapKey(phone, 'alt');
+      // A swipe up from the keys opens the command history. It is not a press.
+      const swiped = await sentAfter(phone, async () => {
+        await phone.touchscreen.touchStart(at.x, at.y);
+        for (const rise of [14, 34, 58, 84]) { await phone.touchscreen.touchMove(at.x, at.y - rise); await wait(16); }
+        await phone.touchscreen.touchEnd();
+        await wait(250);
+      });
+      assert.deepStrictEqual(swiped, [], `a swipe from the Left key sent ${JSON.stringify(swiped)}`);
+      const alt = await phone.evaluate(() => document.querySelector('#inputDeck [data-key="alt"]').getAttribute('aria-pressed'));
+      assert.strictEqual(alt, 'true', 'the swipe used Alt up');
+      const tray = await phone.evaluate(() => {
+        const element = document.querySelector('.t1-swipe-history-tray');
+        const open = Boolean(element && element.classList.contains('open'));
+        if (open) element.querySelector('.close-btn').click();
+        return open;
+      });
+      assert.strictEqual(tray, true, 'the swipe should still open the command history');
+      await wait(200);
+      const tapped = await sentAfter(phone, () => tapKey(phone, 'left'));
+      assert.deepStrictEqual(tapped, [`${ESC}[1;3D`], `one tap on Left, with Alt held, sent ${JSON.stringify(tapped)}`);
+      const held = await sentAfter(phone, async () => {
+        await phone.touchscreen.touchStart(at.x, at.y);
+        await wait(900);
+        await phone.touchscreen.touchEnd();
+        await wait(100);
+      });
+      assert(held.length >= 4, `holding Left for 0.9s sent ${held.length} keys`);
+      assert(held.every((bytes) => bytes === `${ESC}[D`), `the hold sent ${JSON.stringify(held.slice(0, 4))}`);
+      // Back to an empty line.
+      await phone.keyboard.down('Control'); await phone.keyboard.press('c'); await phone.keyboard.up('Control');
+      await wait(200);
+    });
+
+    await check('phone: what a tool pastes for the person is not typing, so a held Ctrl leaves it alone', async () => {
+      await phone.keyboard.type('cat');
+      await phone.keyboard.press('Enter');
+      await wait(500);
+      await tapKey(phone, 'ctrl');
+      // The Paste in the Tools drawer, with one letter on the clipboard.
+      await phone.evaluate(() => { navigator.clipboard.readText = () => Promise.resolve('c'); });
+      try {
+        const tool = await sentAfter(phone, async () => {
+          await phone.evaluate(() => document.querySelector('button[title="Paste clipboard into terminal"]').click());
+          await wait(250);
+        });
+        assert.deepStrictEqual(tool, ['c'], `the Tools Paste sent ${JSON.stringify(tool)}`);
+        const ctrl = await phone.evaluate(() => document.querySelector('#inputDeck [data-key="ctrl"]').getAttribute('aria-pressed'));
+        assert.strictEqual(ctrl, 'true', 'Ctrl is still waiting for a key');
+      } finally {
+        await phone.evaluate(() => { delete navigator.clipboard.readText; });
+      }
+      const stop = await sentAfter(phone, () => phone.keyboard.type('c'));
+      assert.deepStrictEqual(stop, ['\x03'], 'the typed c is Ctrl+C, and it ends cat');
+      await wait(300);
+    });
+
+    await check('phone: Copy shows the terminal text and copies it, a wrapped line as one line', async () => {
+      // A line longer than the screen is wide: the terminal wraps it onto rows.
+      await phone.keyboard.type("printf 'w%.0s' {1..100}; echo END");
+      await phone.keyboard.press('Enter');
+      await phone.waitForFunction(() => /w{20}/.test(window.__terminalOne.text()) && /END/.test(window.__terminalOne.text()), { timeout: 8000 });
+      await wait(200);
+      const size = await phone.evaluate(() => window.__terminalOne.dimensions());
+      assert(size.cols < 100, `the terminal is ${size.cols} wide, so the line does not wrap here`);
       await phone.evaluate(() => navigator.clipboard.writeText('nothing yet'));
       await tapKey(phone, 'copy');
       await phone.waitForSelector('.input-deck-overlay .input-deck-text', { timeout: 3000 });
@@ -412,10 +491,13 @@ async function openPage(browser, viewport, userAgent, { lateFontMs = 0 } = {}) {
       assert(view.titleHeight <= 24, `the title wraps (${view.titleHeight}px)`);
       const shown = await phone.evaluate(() => document.querySelector('.input-deck-overlay .input-deck-text').textContent);
       assert(/^deck-42$/m.test(shown), 'the copy view should hold the shell output');
+      const pieces = (text) => JSON.stringify(text.split('\n').filter((line) => /^w+/.test(line)).map((line) => line.length));
+      assert(/^w{100}END$/m.test(shown), `the 103-character line is shown in pieces: ${pieces(shown)}`);
       await phone.evaluate(() => [...document.querySelectorAll('.input-deck-overlay button')].find((button) => button.textContent === 'Copy all').click());
       await phone.waitForFunction(() => !document.querySelector('.input-deck-overlay'), { timeout: 3000 });
       const clipboard = await phone.evaluate(() => navigator.clipboard.readText());
       assert(/^deck-42$/m.test(clipboard), 'the clipboard should hold the shell output');
+      assert(/^w{100}END$/m.test(clipboard), `the 103-character line was copied in pieces: ${pieces(clipboard)}`);
       assert((await layout(phone)).focused, 'the terminal gets the keyboard back when the view closes');
       await setKeyboard(phone, 336);
     });
@@ -460,6 +542,47 @@ async function openPage(browser, viewport, userAgent, { lateFontMs = 0 } = {}) {
       assert.deepStrictEqual(f1, [`${ESC}OP`]);
       await tapKey(phone, 'more');
       assert.strictEqual(await stripShown(), false);
+    });
+    await check('phone: a paste asked for before the page reconnected is not typed into the new terminal', async () => {
+      await focusTerminal(phone);
+      await setKeyboard(phone, 336);
+      await wait(400);
+      // The clipboard answers only when the test lets it.
+      await phone.evaluate(() => {
+        window.__releaseClipboard = null;
+        navigator.clipboard.readText = () => new Promise((resolve) => { window.__releaseClipboard = resolve; });
+        window.__fieldBefore = document.querySelector('#terminal .xterm-helper-textarea');
+      });
+      try {
+        await clearSent(phone);
+        await tapKey(phone, 'paste');
+        await phone.waitForFunction('typeof window.__releaseClipboard === "function"', { timeout: 4000 });
+        // The connection drops, as it does when the server restarts or the
+        // network goes: the page reconnects by itself and puts a new terminal
+        // on the page.
+        await phone.evaluate(() => window.__socket.close());
+        await phone.waitForFunction(() => {
+          const field = document.querySelector('#terminal .xterm-helper-textarea');
+          return field && field !== window.__fieldBefore && document.querySelector('#status').classList.contains('connected');
+        }, { timeout: 15000 });
+        await wait(600);
+        await phone.evaluate(() => window.__releaseClipboard('TEXT-FOR-THE-TERMINAL-BEFORE'));
+        await wait(600);
+        const went = (await sent(phone)).join('');
+        assert(!went.includes('TEXT-FOR-THE-TERMINAL-BEFORE'), `the text was typed into the terminal that replaced the one it was for: ${JSON.stringify(went)}`);
+        const said = await phone.evaluate(() => [...document.querySelectorAll('.t1toast')].map((toast) => toast.textContent).join(' | '));
+        assert(/Nothing was pasted/.test(said), `the person should be told; the page said: ${said}`);
+        // The keyboard left with the old terminal. Asked again, the paste arrives.
+        await setKeyboard(phone, 0);
+        await focusTerminal(phone);
+        await setKeyboard(phone, 336);
+        await wait(400);
+        await phone.evaluate(() => { navigator.clipboard.readText = () => Promise.resolve('echo here'); });
+        const again = await sentAfter(phone, async () => { await tapKey(phone, 'paste'); await wait(300); });
+        assert(again.join('').includes('echo here'), `a second Paste should arrive; sent ${JSON.stringify(again)}`);
+      } finally {
+        await phone.evaluate(() => { delete navigator.clipboard.readText; });
+      }
     });
     await phone.close();
 
