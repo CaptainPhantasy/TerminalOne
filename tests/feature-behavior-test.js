@@ -224,7 +224,7 @@ async function run() {
       device: window.__terminalOne.device,
       features: window.__t1Features || [],
       smartSuggest: !!document.querySelector('.t1-smart-suggest'),
-      voiceKey: !!document.querySelector('#keybarIphone .t1voice-key'),
+      voiceKey: !!document.querySelector('#inputDeck [data-extra="voice"]'),
       swipeHistory: !!document.querySelector('.t1-swipe-history-tray'),
       chromeFab: !!document.querySelector('.t1-chrome-fab')
     }));

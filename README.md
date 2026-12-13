@@ -36,7 +36,9 @@ Open that address on your tablet or phone and sign in through your proxy. The pr
 
 Session resume keeps detached shells for up to five minutes. Browser settings persist locally. Voice transcription is optional and requires a compatible external STT command; it is not a bundled speech model. If a native module needs repair, run `npm run repair`.
 
-For herdr on iPhone or iPad, tap **Ctrl+b** in the bottom key bar to send Control plus lowercase b immediately. You can also open **Snippets** and tap **Ctrl+b** there. No keyboard switch or Enter press is needed.
+On a phone or tablet (iPhone, iPad or Android), TerminalOne puts its own keys above the keyboard: Esc, Tab, the arrows, and real **Ctrl**, **Alt** and **Shift** that apply to the next thing you type, or lock with a second tap. Swipe the second row for paste, copy, Home, End, PgUp, PgDn, twenty Ctrl chords, F1 to F12, the symbols a phone keyboard hides, and keys you define yourself. With the keyboard up, the terminal and its keys fill the part of the screen you can see.
+
+For herdr or tmux, tap **Ctrl** and then type `b`, or tap **^B** in the second row. You can also open **Snippets** and tap **Ctrl+b** there. No keyboard switch or Enter press is needed.
 
 ### Private deployment on Linux
 
@@ -50,7 +52,7 @@ From a source checkout on macOS, run `bash scripts/install-service.sh` to instal
 
 ![TerminalOne in Graphite Studio on a phone in landscape](docs/screenshots/phone-landscape.png)
 
-On short touch screens, **Tools** opens the secondary controls without taking over the shell. **Ctrl+b** and **Voice** stay in the bottom key bar. Paper and graphite palettes keep the chrome quiet; the terminal does the talking.
+On short touch screens, **Tools** opens the secondary controls without taking over the shell. The on-screen keys stay above the keyboard, and **Voice** joins them when the keyboard is away. Paper and graphite palettes keep the chrome quiet; the terminal does the talking.
 
 ## What is in the box
 

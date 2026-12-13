@@ -19,6 +19,7 @@
  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
  <link rel="stylesheet" href="/node_modules/@xterm/xterm/css/xterm.css">
+ <link rel="stylesheet" href="/input-deck.css">
  <style>
   /* ── Theme variables (defaults: Graphite Studio). JS overrides per selected theme. ── */
   :root {
@@ -140,62 +141,31 @@
   }
   #terminal { width: 100%; height: 100%; }
 
-  /* ── On-screen key bar (iPhone / iPad only). Hidden on desktop. ── */
-  .keybar {
-   flex: 0 0 auto;
-   display: none;
-   gap: 6px;
-   align-items: center;
-   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-   background: var(--ui-elevated);
-   border-top: 1px solid var(--ui-border);
-   overflow-x: auto;
-   -webkit-overflow-scrolling: touch;
-   scrollbar-width: none;
+  /* The on-screen keys are the input deck: public/input-deck.css. */
+
+  /* ── Software keyboard ──────────────────────────────────────────────────
+     A phone leaves the page its full height under the keyboard and shows only
+     part of it, and iOS may also slide that part down the page. input-deck.mjs
+     measures the part that can be seen (--vv-top, --vv-height). The page is
+     pinned to it, so nothing in use is under the keyboard or above the top. */
+  body.keyboard-open {
+   position: fixed;
+   top: var(--vv-top, 0px);
+   left: 0;
+   right: 0;
+   height: var(--vv-height, 100%);
+   padding-bottom: 0;
   }
-  .keybar::-webkit-scrollbar { display: none; }
-  body[data-device="iphone"] .keybar.iphone,
-  body[data-device="ipad"] .keybar.ipad { display: flex; }
-  .keybar .kb-group {
-   display: flex;
-   gap: 4px;
-   padding-right: 6px;
-   border-right: 1px solid var(--ui-border);
-  }
-  .keybar .kb-group:last-child { border-right: none; padding-right: 0; }
-  .keybar .kb-key {
-   flex: 0 0 auto;
-   min-width: 44px;
-   min-height: 44px;
-   display: inline-flex;
-   align-items: center;
-   justify-content: center;
-   background: var(--ui-bg);
-   border: 1px solid var(--ui-border);
-   border-radius: 6px;
-   color: var(--ui-fg);
-   font-family: inherit;
-   font-size: 13px;
-   padding: 0 8px;
-   /* Big touch target with no tap highlight. */
-   -webkit-tap-highlight-color: transparent;
-   touch-action: manipulation;
-   user-select: none;
-   -webkit-user-select: none;
-   transition-property: background-color, border-color, color, transform;
-   transition-duration: 0.08s;
-   transition-timing-function: ease;
-  }
-  body[data-device="ipad"] .keybar .kb-key { min-width: 44px; min-height: 44px; font-size: 14px; }
-  .keybar .kb-key:active { background: var(--ui-accent); color: #000; border-color: var(--ui-accent); transform: scale(0.96); }
-  .keybar .kb-key.toggle.active {
-   background: var(--ui-accent);
-   color: #000;
-   border-color: var(--ui-accent);
-  }
-  .keybar .kb-arrows { display: flex; flex-direction: column; gap: 6px; align-items: center; }
-  .keybar .kb-arrows .kb-row { display: flex; gap: 6px; }
-  .keybar .kb-spacer { flex: 0 1 6px; }
+  /* Typing mode: the keyboard is up, the screen left over is short, and the
+     terminal has the keyboard. Everything but the terminal and its keys gives
+     up its room; the keyboard key on the deck brings it back. */
+  body.typing-mode:has(.terminal-container :focus) .terminal-header,
+  body.typing-mode:has(.terminal-container :focus) .t1toolbar,
+  body.typing-mode:has(.terminal-container :focus) .t1session-tabs,
+  body.typing-mode:has(.terminal-container :focus) .t1-smart-suggest,
+  body.typing-mode:has(.terminal-container :focus) .terminal-footer,
+  body.typing-mode:has(.terminal-container :focus) .app-shell > .t1-chrome-fab { display: none !important; }
+  body.typing-mode:has(.terminal-container :focus) .terminal-container { padding: 4px 4px 0; }
 
   .terminal-footer {
    flex: 0 0 auto;
@@ -209,9 +179,12 @@
    color: var(--ui-muted);
    font-variant-numeric: tabular-nums;
   }
+  /* In the page's flow, above the header: a notice pushes the page down by its
+     own height and never sits on top of the header's buttons. */
   .banner {
-   position: fixed;
-   top: 0; left: 0; right: 0;
+   position: relative;
+   flex: 0 0 auto;
+   width: 100%;
    padding: 8px 16px;
    font-size: 12px;
    z-index: 300;
@@ -243,16 +216,23 @@
   body[data-theme="matrix"] { background: transparent; }
   body[data-theme="matrix"] #fxCanvas { display: block; }
   body[data-theme="matrix"] .terminal-header,
-  body[data-theme="matrix"] .terminal-footer,
-  body[data-theme="matrix"] .keybar { background: var(--ui-elevated); }
+  body[data-theme="matrix"] .terminal-footer { background: var(--ui-elevated); }
 
   /* ── Settings modal ── */
-  #settingsModal {
+  #settingsModal, #workspaceModal {
    position: fixed; inset: 0; z-index: 400;
    display: none; align-items: center; justify-content: center;
    background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);
   }
-  #settingsModal.open { display: flex; }
+  #settingsModal.open, #workspaceModal.open { display: flex; }
+  /* With a phone keyboard up, a dialog belongs to the part of the screen that
+     can be seen, and scrolls inside it when it is taller than that. */
+  body.keyboard-open #settingsModal, body.keyboard-open #workspaceModal {
+   inset: auto; top: var(--vv-top, 0px); left: 0; right: 0; height: var(--vv-height, 100%);
+  }
+  body.keyboard-open #settingsModal .settings-panel, #workspaceModal .settings-panel {
+   max-height: calc(100% - 16px); overflow-y: auto;
+  }
   .settings-panel {
    background: var(--ui-elevated);
    border: 1px solid var(--ui-border);
@@ -280,6 +260,30 @@
    cursor: pointer;
   }
   .settings-row select:focus { outline: none; border-color: var(--ui-accent); }
+  /* ── Folder chooser (shown when the deployment's session profile asks for a folder) ── */
+  #workspacePath {
+   width: 100%;
+   background: var(--ui-bg);
+   color: var(--ui-fg);
+   border: 1px solid var(--ui-border);
+   border-radius: 6px;
+   padding: 9px;
+   font-family: inherit;
+   font-size: 16px; /* under 16px, iOS zooms the page when the field takes focus */
+   cursor: text;
+  }
+  #workspacePath:focus { outline: none; border-color: var(--ui-accent); }
+  .workspace-choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .workspace-choices:empty { display: none; }
+  .workspace-choice {
+   min-height: 44px; padding: 10px 12px;
+   border: 1px solid var(--ui-border); border-radius: 8px;
+   background: var(--ui-elevated); color: var(--ui-fg);
+   font-family: inherit; font-size: 13px; cursor: pointer;
+  }
+  .workspace-help { font-size: 12px; line-height: 1.5; color: var(--ui-muted); margin: 0 0 12px; }
+  #workspaceModal .settings-actions { gap: 8px; }
+  #workspaceModal .settings-actions button { min-height: 44px; padding: 0 14px; }
   .settings-actions { display: flex; justify-content: flex-end; margin-top: 4px; }
   .settings-section { margin: 0 0 14px; padding-top: 12px; border-top: 1px solid var(--ui-border); }
   .settings-section h3 { font-size: 11px; margin: 0 0 12px; color: var(--ui-muted); text-transform: uppercase; letter-spacing: 0.5px; }
@@ -344,7 +348,9 @@
    pointer-events: none;
  }
  .t1toast {
-   pointer-events: auto;
+   /* A notice is read, never tapped: it must not take a touch meant for the
+      terminal or a key underneath it. */
+   pointer-events: none;
    background: var(--ui-elevated);
    color: var(--ui-fg);
    border: 1px solid var(--ui-border);
@@ -374,30 +380,31 @@
  input, select { font: inherit; }
  .terminal-footer { gap: 12px; flex-wrap: wrap; line-height: 1.5; }
  .t1toolbar { gap: 8px; padding: 8px 16px; }
- .keybar { flex-wrap: wrap; gap: 6px; overflow: visible; }
- .keybar .kb-group { flex-wrap: wrap; gap: 4px; border: 0; padding: 0; }
  .terminal-actions { margin-left: auto; }
  .terminal-header .t1-chrome-fab { margin: 0; }
  .settings-panel { max-height: calc(100dvh - 24px); overflow-y: auto; }
- .t1keybar-cfg label:focus-within { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
  @media (max-height: 500px) and (min-width: 600px) {
   .settings-panel { max-width: 700px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 16px; }
   .settings-panel h2 { grid-column: 1 / -1; margin: 0; }
   .settings-row { margin: 0; }
-  .settings-keybar-row, .settings-actions { grid-column: 1 / -1; }
+  .settings-actions { grid-column: 1 / -1; }
   .settings-section { grid-column: 1 / -1; }
-  .settings-keybar-row .t1keybar-cfg { grid-template-columns: repeat(5, 1fr); }
  }
  .t1session-tabs { flex-wrap: wrap; overflow: visible !important; margin-left: 0 !important; }
  body[data-style="floyd"] button { font-size: 12px; }
  body[data-style="floyd"] .terminal-status, body[data-style="floyd"] .terminal-footer { font-size: 11px; }
- .keybar .kb-key:active, .keybar .kb-key.toggle.active, .t1button.active,
+ .t1button.active,
  body[data-style="floyd"] button:hover { color: var(--ui-on-accent, #14171b); }
  @media (max-width: 600px) {
   .terminal-header { padding: 8px; gap: 8px; }
-  .terminal-title { font-size: 13px; }
-  .terminal-actions { order: 4; width: 100%; gap: 6px; }
-  .terminal-actions button { flex: 1; }
+  /* A phone has no room for a wordmark: keep the icon, so the session tabs
+     and the status share the first row. */
+  .terminal-title { font-size: 0; gap: 0; }
+  /* Row two: Tools, Hide bars and the three actions on one line, instead of
+     a row each. */
+  .terminal-actions { order: 4; width: auto; flex: 1 1 220px; gap: 6px; }
+  .terminal-actions button { flex: 1; font-size: 11px; padding: 4px 6px; }
+  .terminal-header .t1-tools-toggle, .terminal-header .t1-chrome-fab { font-size: 11px; padding: 4px 10px; }
   .statuswrap { margin-left: auto; }
   .terminal-footer { padding: 6px 8px; }
   #sessionInfo { overflow-wrap: anywhere; }
@@ -409,9 +416,8 @@
 </head>
 <body data-style="default" data-theme="tokyo-night" data-device="desktop">
  <canvas id="fxCanvas" aria-hidden="true"></canvas>
- <div class="banner" id="banner"></div>
-
  <div class="app-shell">
+  <div class="banner" id="banner" role="status"></div>
   <header class="terminal-header">
    <div class="terminal-title">TerminalOne</div>
    <div class="terminal-actions">
@@ -431,10 +437,9 @@
    <div id="terminal"></div>
   </main>
 
-  <!-- iPhone key bar: compact single row of essentials. -->
-  <div class="keybar iphone" id="keybarIphone" role="toolbar" aria-label="Control keys"></div>
-  <!-- iPad key bar: wide — modifiers, navigation, arrows, symbols. -->
-  <div class="keybar ipad" id="keybarIpad" role="toolbar" aria-label="Control keys"></div>
+  <!-- On-screen keys for touch screens. One deck for every device; it lays
+       itself out for the width it is given (public/input-deck.mjs). -->
+  <div class="keybar" id="inputDeck"></div>
 
   <footer class="terminal-footer">
    <span id="footerMeta">Your shell, in focus</span>
@@ -489,11 +494,28 @@
   </div>
  </div>
 
+ <div id="workspaceModal" role="dialog" aria-modal="true" aria-labelledby="workspaceTitle">
+  <form id="workspaceForm" class="settings-panel">
+   <h2 id="workspaceTitle">Open terminal</h2>
+   <div class="settings-row">
+    <label for="workspacePath">Project folder</label>
+    <input id="workspacePath" type="text" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+   </div>
+   <div id="workspaceChoices" class="workspace-choices" role="group" aria-label="Suggested folders"></div>
+   <p id="workspaceHelp" class="workspace-help"></p>
+   <div class="settings-actions">
+    <button id="workspaceCancel" type="button">Cancel</button>
+    <button type="submit">Open terminal</button>
+   </div>
+  </form>
+ </div>
+
  <script type="module">
   import { Terminal } from '/node_modules/@xterm/xterm/lib/xterm.mjs';
   import { FitAddon } from '/node_modules/@xterm/addon-fit/lib/addon-fit.mjs';
  import { WebLinksAddon } from '/node_modules/@xterm/addon-web-links/lib/addon-web-links.mjs';
  import { InputGuard, bindInputGuard } from './input-guard.mjs';
+ import { createInputDeck, trackViewport, watchPaste, bufferText } from './input-deck.mjs';
 
   // ── Theme catalog ─────────────────────────────────────────────────────────
   // Stable preference keys map to calm studio palettes. Existing saved choices
@@ -536,7 +558,14 @@
   const DEFAULT_STYLE = 'default';
   const LS_THEME = 'terminalone.theme';
   const LS_STYLE = 'terminalone.style';
-  const LS_SESSION = 'terminalone.sessionId';
+  // A deployment can open this page for one named tool: /?tool=<id>. The name
+  // goes to the server's policy with every shell request. A tool page keeps its
+  // session to its own browser tab, so two cards of the same tool are two
+  // shells; a reload or reconnect in that tab resumes it. The plain page keeps
+  // one session for the browser, as before, so it survives a closed tab.
+  const LAUNCH_TOOL = new URLSearchParams(location.search).get('tool') || '';
+  const LS_SESSION = 'terminalone.sessionId' + (LAUNCH_TOOL ? '.' + LAUNCH_TOOL : '');
+  const LS_FOLDER = LS_SESSION + '.cwd';
 
   // ── State ───────────────────────────────────────────────────────────────
   let ws = null;
@@ -546,6 +575,11 @@
   let reconnectTimer = null;
   let userInitiatedClose = false;
   let currentSessionId = null;
+  // The folder the shell starts in. null: the server has not been asked yet;
+  // '': the server's default; otherwise the folder chosen in this tab.
+  let selectedCwd = null;
+  try { selectedCwd = sessionStorage.getItem(LS_FOLDER); } catch (_) {}
+  let profileLookup = false;
   let currentTheme = DEFAULT_THEME;
   let currentStyle = DEFAULT_STYLE;
   let rain = null; // lazily created digital-rain controller
@@ -556,8 +590,9 @@
   // and the real sendInput closure) sets this so key-bar buttons outside the
   // closure can emit control sequences.
   let sendInputFn = null;
-  // Modifier toggle state for the on-screen key bar (Ctrl / Alt as sticky).
-  let modState = { ctrl: false, alt: false };
+  // The on-screen keys. Built once; it reaches the current terminal through
+  // callbacks, so it survives the terminal being recreated on a reconnect.
+  let deck = null;
 
   const $ = (sel) => document.querySelector(sel);
 
@@ -582,14 +617,15 @@
   }
 
   // ── Settings persistence ──────────────────────────────────────────────────
+  const storeFor = (key) => (LAUNCH_TOOL && key === LS_SESSION ? sessionStorage : localStorage);
   function lsGet(key, fallback) {
-   try { const v = localStorage.getItem(key); return v == null ? fallback : v; } catch (_) { return fallback; }
+   try { const v = storeFor(key).getItem(key); return v == null ? fallback : v; } catch (_) { return fallback; }
   }
   function lsSet(key, value) {
-   try { localStorage.setItem(key, value); } catch (_) {}
+   try { storeFor(key).setItem(key, value); } catch (_) {}
   }
   function lsDel(key) {
-   try { localStorage.removeItem(key); } catch (_) {}
+   try { storeFor(key).removeItem(key); } catch (_) {}
   }
 
   // ── Device detection (iPhone vs iPad vs desktop) ──────────────────────────
@@ -602,6 +638,16 @@
    const isIPhone = /iPhone|iPod/.test(ua);
    if (isIPad) return 'ipad';
    if (isIPhone) return 'iphone';
+   // Every other touch-first device, Android phones and tablets among them,
+   // is a phone or a tablet by its screen, whatever its browser is called.
+   // The two names are historical: 'iphone' is the compact layout and 'ipad'
+   // the roomy one. A laptop with a touch screen keeps a fine pointer as its
+   // main one and stays a desktop. The same rule as Townmouse, which embeds
+   // this engine.
+   if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+    const short = Math.min(window.innerWidth, window.innerHeight);
+    return short < 700 ? 'iphone' : 'ipad';
+   }
    return 'desktop';
   }
 
@@ -637,6 +683,9 @@
    root.setProperty('--ui-warning', id === 'solarized-light' ? '#79561b' : '#dcc38b');
    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t.ui.bg);
    document.body.dataset.theme = id;
+   // The on-screen keys follow the theme's own lightness, not the device's.
+   const deckMount = document.getElementById('inputDeck');
+   if (deckMount) deckMount.dataset.scheme = deckScheme();
    if (term) term.options.theme = t.xterm;
    setRainActive(id === 'matrix');
    lsSet(LS_THEME, id);
@@ -655,11 +704,17 @@
    const banner = $('#banner');
    banner.textContent = msg;
    banner.className = `banner ${type}`;
+   scheduleFit(40);
   }
 
+  // Hiding is the class alone. This used to set display:none on the element as
+  // well, which no later showBanner could undo: after the first connection
+  // attempt, no error was ever shown again.
   function hideBanner() {
-   $('#banner').className = 'banner';
-   $('#banner').style.display = 'none';
+   const banner = $('#banner');
+   if (banner.className === 'banner') return;
+   banner.className = 'banner';
+   scheduleFit(40);
   }
 
   function updateStatus(text, state = 'neutral') {
@@ -682,156 +737,76 @@
    }, delay);
   }
 
-  // ── On-screen key bar ─────────────────────────────────────────────────────
-  // xterm control sequences for the keys missing on iOS/iPadOS keyboards.
-  const SEQ = {
-   esc: '\x1b',
-   tab: '\t',
-   enter: '\r',
-   del: '\x7f',
-   ctrlB: '\x02',
-   up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D',
-   home: '\x1b[H', end: '\x1b[F', pgup: '\x1b[5~', pgdn: '\x1b[6~'
-  };
-
-  function emitSeq(seq) {
-   if (!sendInputFn) return;
-   sendInputFn(seq);
-   // Sticky modifiers consume themselves on the next emit.
-   modState.ctrl = false;
-   modState.alt = false;
-   syncModButtons();
+  // ── On-screen keys ───────────────────────────────────────────────────────
+  // The deck owns the keys, their modifiers, paste, copy and custom keys. This
+  // page tells it how to reach the shell and the terminal on screen.
+  // A line that wrapped onto several rows comes back as one line.
+  function terminalText() {
+   return term ? bufferText(term.buffer.active) : '';
   }
 
-  /** Map a literal character to its Ctrl / Alt combination if a mod is sticky. */
-  function emitLiteral(ch) {
-   if (!sendInputFn) return;
-   let out = ch;
-   if (modState.ctrl && ch.length === 1) {
-    // Ctrl+X = X & 0x1f (ASCII control code).
-    out = String.fromCharCode(ch.charCodeAt(0) & 0x1f);
+  // Paste is not instant: the clipboard may ask the person first, and the
+  // paste sheet stays open as long as they like. The terminal is chosen when
+  // they ask. A reconnection in that time (the server restarted, the network
+  // dropped) puts a new terminal on the page, perhaps on a fresh shell; text
+  // meant for what was running before is not typed into it.
+  let pastingNow = false; // the page itself is pasting: that text is not typing
+  function pasteTargetNow() {
+   return term && ws ? { term, socket: ws } : null;
+  }
+  function pasteInto(text, chosen) {
+   if (!chosen) {
+    __showToast('No terminal was connected to paste into. Nothing was pasted.', 'warn');
+    return false;
    }
-   if (modState.alt && out.length === 1) {
-    // Alt prefix in xterm: ESC then the char.
-    out = '\x1b' + out;
+   if (!term || chosen.term !== term || chosen.socket !== ws) {
+    __showToast('The terminal changed before the paste arrived. Nothing was pasted.', 'warn');
+    return false;
    }
-   sendInputFn(out);
-   modState.ctrl = false;
-   modState.alt = false;
-   syncModButtons();
+   pastingNow = true;
+   try { term.paste(text); } finally { pastingNow = false; }
+   return true;
   }
 
-  function syncModButtons() {
-   document.querySelectorAll('.kb-key.toggle[data-mod]').forEach((b) => {
-    b.classList.toggle('active', !!modState[b.dataset.mod]);
-   });
+  // Keys other modules add (voice, for one). They sit in the row shown while
+  // the keyboard is away.
+  const deckExtraKeys = [];
+  function addDeckKey(key) {
+   if (!key || !key.id || deckExtraKeys.some((existing) => existing.id === key.id)) return;
+   deckExtraKeys.push(key);
+   deck?.refresh();
   }
 
-  /** Build a key element. kind: 'seq' | 'literal' | 'toggle' | 'special'. */
-  function makeKey(label, opts = {}) {
-   const el = document.createElement('button');
-   el.type = 'button';
-   el.className = 'kb-key';
-   el.textContent = label;
-   if (opts.title) el.title = opts.title;
-   if (opts.kind === 'toggle') {
-    el.classList.add('toggle');
-    if (opts.mod) el.dataset.mod = opts.mod;
-    el.addEventListener('click', () => {
-     const m = opts.mod;
-     if (!m) return;
-     // Toggling one mod clears the other (single sticky mod at a time).
-     modState[m] = !modState[m];
-     Object.keys(modState).forEach((k) => { if (k !== m) modState[k] = false; });
-     syncModButtons();
-    });
-   } else if (opts.kind === 'special' && opts.special === 'del') {
-    el.addEventListener('click', () => emitSeq(SEQ.del));
-   } else if (opts.seq) {
-    el.addEventListener('click', () => emitSeq(opts.seq));
-   } else if (opts.literal != null) {
-    el.addEventListener('click', () => emitLiteral(opts.literal));
-   }
-   return el;
-  }
-
-  function makeArrowPad() {
-   const wrap = document.createElement('div');
-   wrap.className = 'kb-arrows';
-   const top = document.createElement('div'); top.className = 'kb-row';
-   top.appendChild(makeKey('↑', { seq: SEQ.up, title: 'Up' }));
-   const mid = document.createElement('div'); mid.className = 'kb-row';
-   mid.appendChild(makeKey('←', { seq: SEQ.left, title: 'Left' }));
-   mid.appendChild(makeKey('↓', { seq: SEQ.down, title: 'Down' }));
-   mid.appendChild(makeKey('→', { seq: SEQ.right, title: 'Right' }));
-   wrap.appendChild(top);
-   wrap.appendChild(mid);
-   return wrap;
-  }
-
-  function makeGroup(children) {
-   const g = document.createElement('div');
-   g.className = 'kb-group';
-   children.forEach((c) => g.appendChild(c));
-   return g;
+  // Light keys on the one light theme, dark keys on the rest: read from the
+  // theme's background so a new theme needs no entry here.
+  function deckScheme() {
+   const bg = (THEMES[currentTheme] || THEMES[DEFAULT_THEME]).ui.bg;
+   const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(bg);
+   if (!hex) return 'dark';
+   const [r, g, b] = hex.slice(1).map((part) => parseInt(part, 16));
+   return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 140 ? 'light' : 'dark';
   }
 
   function buildKeyBars() {
-   const device = detectDevice();
-   document.body.dataset.device = device;
-   const iphone = $('#keybarIphone');
-   const ipad = $('#keybarIpad');
-
-   // iPhone: compact single row — essentials only.
-   iphone.innerHTML = '';
-   if (device === 'iphone') {
-    iphone.appendChild(makeGroup([
-     makeKey('ESC', { seq: SEQ.esc, title: 'Escape' }),
-     makeKey('TAB', { seq: SEQ.tab, title: 'Tab' }),
-     makeKey('ENTER', { seq: SEQ.enter, title: 'Enter' }),
-     makeKey('Ctrl+b', { seq: SEQ.ctrlB, title: 'Send Ctrl+b to herdr' }),
-     makeKey('CTRL', { kind: 'toggle', mod: 'ctrl', title: 'Ctrl (sticky)' })
-    ]));
-    iphone.appendChild(makeGroup([
-     makeKey('←', { seq: SEQ.left }),
-     makeKey('↓', { seq: SEQ.down }),
-     makeKey('↑', { seq: SEQ.up }),
-     makeKey('→', { seq: SEQ.right })
-    ]));
-    iphone.appendChild(makeGroup([
-     makeKey('~', { literal: '~' }),
-     makeKey('/', { literal: '/' }),
-     makeKey('|', { literal: '|' }),
-     makeKey('-', { literal: '-' })
-    ]));
-   }
-
-   // iPad: wide — modifiers + navigation + arrow pad + symbols + DEL.
-   ipad.innerHTML = '';
-   if (device === 'ipad') {
-    ipad.appendChild(makeGroup([
-     makeKey('ESC', { seq: SEQ.esc, title: 'Escape' }),
-     makeKey('TAB', { seq: SEQ.tab, title: 'Tab' }),
-     makeKey('ENTER', { seq: SEQ.enter, title: 'Enter' }),
-     makeKey('Ctrl+b', { seq: SEQ.ctrlB, title: 'Send Ctrl+b to herdr' }),
-     makeKey('CTRL', { kind: 'toggle', mod: 'ctrl', title: 'Ctrl (sticky)' }),
-     makeKey('ALT', { kind: 'toggle', mod: 'alt', title: 'Alt / Meta (sticky)' })
-    ]));
-    ipad.appendChild(makeGroup([
-     makeKey('HOME', { seq: SEQ.home }),
-     makeKey('END', { seq: SEQ.end }),
-     makeKey('PGUP', { seq: SEQ.pgup }),
-     makeKey('PGDN', { seq: SEQ.pgdn })
-    ]));
-    ipad.appendChild(makeGroup([ makeArrowPad() ]));
-    ipad.appendChild(makeGroup([
-     makeKey('~', { literal: '~' }),
-     makeKey('/', { literal: '/' }),
-     makeKey('|', { literal: '|' }),
-     makeKey('-', { literal: '-' }),
-     makeKey('DEL', { kind: 'special', special: 'del', title: 'Delete' })
-    ]));
-   }
+   document.body.dataset.device = detectDevice();
+   const mount = $('#inputDeck');
+   if (!mount) return;
+   if (deck) { deck.refresh(); return; }
+   deck = createInputDeck({
+    mount,
+    send: (data) => { if (sendInputFn) sendInputFn(data); },
+    focus: () => { try { term?.focus(); } catch (_) { /* no terminal */ } },
+    blur: () => { try { term?.blur(); } catch (_) { /* no terminal */ } },
+    isFocused: () => Boolean(term && term.textarea && document.activeElement === term.textarea),
+    pasteTarget: pasteTargetNow,
+    paste: pasteInto,
+    getSelection: () => (term && term.hasSelection() ? term.getSelection() : ''),
+    getText: terminalText,
+    modes: () => ({ applicationCursor: Boolean(term?.modes?.applicationCursorKeysMode) }),
+    notify: (message) => __showToast(message, 'info'),
+    extraKeys: () => deckExtraKeys,
+    scheme: deckScheme()
+   });
   }
 
   // ── Two-finger touch scroll (native iOS feel with momentum) ────────────────
@@ -949,6 +924,23 @@
    term.loadAddon(new WebLinksAddon());
    term.open($('#terminal'));
    requestAnimationFrame(() => fitAddon.fit());
+   // The grid is measured with whatever font is in place when the terminal is
+   // opened, and measured again only when its font setting is set to a new
+   // value. A web font that arrives after that leaves the grid counted with the
+   // stand-in font's line spacing, and the taller real rows then spill out of
+   // the terminal's box, over the on-screen keys. So each time a font finishes
+   // loading, set the font again with one more stand-in at the end of the stack
+   // (a new value, never reached), which makes the terminal measure, then fit.
+   const refitForFont = () => {
+    if (!term) return;
+    term.options.fontFamily = `${STYLES[currentStyle]}, monospace`;
+    scheduleFit();
+   };
+   if (document.fonts) {
+    document.fonts.addEventListener('loadingdone', refitForFont);
+    addTerminalResource(() => document.fonts.removeEventListener('loadingdone', refitForFont));
+    document.fonts.ready.then(refitForFont).catch(() => {});
+   }
 
 
    addTerminalResource(initTouchScroll());
@@ -963,11 +955,23 @@
     ws.send(JSON.stringify({ type: 'input', data }));
    }
   }
-  const guard = new InputGuard({ send: sendInput, identicalDedupeMs: 500 });
+  // Ctrl, Alt and Shift held on the deck apply to what the keyboard types
+  // next, exactly as they would on a real keyboard. They apply to what the
+  // person typed, and to nothing else: not to text a tool sends for them (a
+  // snippet, a line from the history: the guard calls that 'direct'), not to a
+  // paste, and not to the new end of a dictated phrase that the guard cut
+  // from a longer update ("cats" after "cat" is sent as "s").
+  const typedByHand = (info) => info.whole && info.source !== 'direct' && info.source !== 'paste' && !pastingNow;
+  const guard = new InputGuard({
+   send: (data, info) => sendInput(deck && typedByHand(info) ? deck.transformTyped(data) : data),
+   identicalDedupeMs: 500
+  });
   // Expose the sender to the on-screen key bar (outside this closure).
   sendInputFn = (data) => guard.send(data);
 
   addTerminalResource(bindInputGuard(term, guard));
+  // The browser's own Paste is not typing: held modifiers leave it alone.
+  addTerminalResource(watchPaste(term.element));
 
    // Take focus on load where there is no touchscreen, so the very first
    // keypress reaches the terminal. A tablet would get its on-screen keyboard
@@ -1044,7 +1048,7 @@
      currentSessionId = null;
      if (ws && ws.readyState === WebSocket.OPEN) {
       const dims = fitAddon?.proposeDimensions() || { cols: 120, rows: 40 };
-      ws.send(JSON.stringify({ type: 'shell', cols: dims.cols, rows: dims.rows }));
+      ws.send(JSON.stringify({ type: 'shell', toolId: LAUNCH_TOOL, cwd: selectedCwd, cols: dims.cols, rows: dims.rows }));
      }
      break;
     }
@@ -1065,6 +1069,12 @@
      term?.write(errText);
      showBanner(`[${msg.code}] ${msg.message}`, 'error');
      updateStatus(msg.code, 'error');
+     // A folder the deployment refused is forgotten, so Reconnect asks again
+     // instead of sending the same refused folder for ever.
+     if (msg.code === 'LAUNCH_DENIED') {
+      selectedCwd = null;
+      try { sessionStorage.removeItem(LS_FOLDER); } catch (_) {}
+     }
      break;
     }
    }
@@ -1074,8 +1084,75 @@
    term?.write(`\r\n\x1b[33m[resume unavailable — starting fresh shell]\x1b[0m\r\n`);
   }
 
-  function connect() {
-   if (ws && ws.readyState === WebSocket.OPEN) return;
+  // ── Folder chooser ────────────────────────────────────────────────────────
+  // A deployment's session profile (GET /session-profile) can require a project
+  // folder before a shell starts, and can offer folders to pick from:
+  //   { requireDirectory, label, home, defaultDirectory, workspaceDescription,
+  //     canCreateDirectory, availableDirectories: [{ label, path, readOnly }] }
+  // Without a policy the server answers { requireDirectory: false } and this
+  // dialog never opens.
+  let workspaceSelection = null;
+  let cancelWorkspaceChoice = null; // dismisses the chooser while it is open
+  function chooseWorkspace(profile) {
+   if (workspaceSelection) return workspaceSelection;
+   const base = profile.defaultDirectory || profile.home || '';
+   $('#workspaceTitle').textContent = profile.label || 'Open terminal';
+   $('#workspacePath').value = profile.defaultDirectory || '';
+   $('#workspacePath').placeholder = base ? `${base.replace(/\/$/, '')}/your-project` : 'your-project';
+   $('#workspaceHelp').textContent = (profile.workspaceDescription || (profile.home ? `Choose a project folder inside ${profile.home}.` : 'Choose a project folder.')) + ' ' +
+    (profile.canCreateDirectory ? 'A new folder you name will be created.' : 'The folder must already exist.');
+   const choices = $('#workspaceChoices');
+   choices.replaceChildren();
+   for (const folder of profile.availableDirectories || []) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'workspace-choice';
+    button.dataset.path = folder.path;
+    button.textContent = (folder.label || folder.path) + (folder.readOnly ? ' (read-only)' : '');
+    button.addEventListener('click', () => {
+     $('#workspacePath').value = folder.path;
+     $('#workspacePath').focus();
+    });
+    choices.appendChild(button);
+   }
+   $('.app-shell').inert = true;
+   $('#workspaceModal').classList.add('open');
+   workspaceSelection = new Promise((resolve) => {
+    const form = $('#workspaceForm'); const cancel = $('#workspaceCancel');
+    const finish = (value) => {
+     form.removeEventListener('submit', submit); cancel.removeEventListener('click', abort);
+     form.removeEventListener('keydown', keys);
+     $('#workspaceModal').classList.remove('open'); $('.app-shell').inert = false;
+     workspaceSelection = null; cancelWorkspaceChoice = null; resolve(value);
+    };
+    const submit = (event) => { event.preventDefault(); const value = $('#workspacePath').value.trim(); if (value) finish(value); };
+    const abort = () => finish(null);
+    cancelWorkspaceChoice = abort;
+    const keys = (event) => { if (event.key === 'Escape') { event.preventDefault(); abort(); } };
+    form.addEventListener('submit', submit); cancel.addEventListener('click', abort);
+    form.addEventListener('keydown', keys);
+    requestAnimationFrame(() => $('#workspacePath').focus());
+   });
+   return workspaceSelection;
+  }
+
+  function scheduleReconnect() {
+   const delay = Math.min(1_000 * Math.pow(2, reconnectAttempts), 60_000);
+   reconnectAttempts++;
+   reconnectTimer = setTimeout(() => {
+    if (!userInitiatedClose) connect();
+   }, delay);
+  }
+
+  // Close counts up. A connect() that was still waiting for the server's
+  // answer, or for a folder, when Close was pressed belongs to the earlier
+  // count: it must not go on to open a terminal the person just closed.
+  let closeCount = 0;
+
+  async function connect() {
+   // Connected with a shell: nothing to do. Connected but with no folder (the
+   // deployment refused the last one): go on, ask again, and start over.
+   if (ws && ws.readyState === WebSocket.OPEN && selectedCwd !== null) return;
 
    if (reconnectTimer) {
     clearTimeout(reconnectTimer);
@@ -1083,8 +1160,60 @@
    }
 
    userInitiatedClose = false;
+   const startedAt = closeCount;
+   const closedMeanwhile = () => startedAt !== closeCount;
+
+   // Ask the server, once per tab, whether a folder must be chosen first.
+   if (selectedCwd === null) {
+    if (profileLookup) return; // already asking, or the chooser is open
+    profileLookup = true;
+    try {
+     let response;
+     try { response = await fetch('/session-profile' + location.search, { cache: 'no-store' }); }
+     catch (_) {
+      if (closedMeanwhile()) return;
+      // The server could not be reached at all: treat it like a dropped connection.
+      showBanner('Cannot reach the server', 'error');
+      updateStatus('Disconnected', 'error');
+      scheduleReconnect();
+      return;
+     }
+     if (closedMeanwhile()) return;
+     if (!response.ok) {
+      showBanner('Private access or tool profile unavailable', 'error');
+      updateStatus('Access required', 'error');
+      return;
+     }
+     const profile = await response.json();
+     if (closedMeanwhile()) return;
+     if (profile.requireDirectory) {
+      const chosen = await chooseWorkspace(profile);
+      if (closedMeanwhile()) return;
+      if (!chosen) {
+       showBanner('Choose a project folder to start. Reconnect opens the chooser again.', 'error');
+       updateStatus('No folder chosen', 'error');
+       return;
+      }
+      selectedCwd = chosen;
+      try { sessionStorage.setItem(LS_FOLDER, selectedCwd); } catch (_) {}
+     } else {
+      selectedCwd = '';
+     }
+    } catch (_) {
+     if (closedMeanwhile()) return;
+     showBanner('The server sent a session profile this page cannot read', 'error');
+     updateStatus('Access required', 'error');
+     return;
+    } finally {
+     // After a Close the flag belongs to whichever connect() came next.
+     if (!closedMeanwhile()) profileLookup = false;
+    }
+   }
 
    if (ws) {
+    // This socket is being replaced on purpose: its closing must not be read
+    // as a dropped connection and start a second reconnect.
+    ws.onclose = null; ws.onerror = null; ws.onmessage = null;
     try { ws.close(); } catch (_) {}
    }
 
@@ -1101,9 +1230,9 @@
     // If we have a saved session id, try to resume it; otherwise spawn fresh.
     const savedId = lsGet(LS_SESSION, null);
     if (savedId) {
-     ws.send(JSON.stringify({ type: 'resume', sessionId: savedId, cols: dims.cols, rows: dims.rows }));
+     ws.send(JSON.stringify({ type: 'resume', toolId: LAUNCH_TOOL, sessionId: savedId, cols: dims.cols, rows: dims.rows }));
     } else {
-     ws.send(JSON.stringify({ type: 'shell', cols: dims.cols, rows: dims.rows }));
+     ws.send(JSON.stringify({ type: 'shell', toolId: LAUNCH_TOOL, cwd: selectedCwd, cols: dims.cols, rows: dims.rows }));
     }
     scheduleFit();
    };
@@ -1122,20 +1251,24 @@
     if (userInitiatedClose) return;
     updateStatus('Disconnected', 'error');
     // Leave the saved session id in place so the reconnect attempts a resume.
-    const delay = Math.min(1_000 * Math.pow(2, reconnectAttempts), 60_000);
-    reconnectAttempts++;
-    reconnectTimer = setTimeout(() => {
-     if (!userInitiatedClose) connect();
-    }, delay);
+    scheduleReconnect();
    };
   }
 
   function closeConnection() {
    userInitiatedClose = true;
    reconnectAttempts = 0;
+   // A connect() still waiting for the session profile, or for a folder to be
+   // chosen, stops here: Close means no shell until the person asks again.
+   closeCount += 1;
+   profileLookup = false;
+   if (cancelWorkspaceChoice) cancelWorkspaceChoice();
 
-   // Explicit close must never resume: clear the saved session id first.
+   // Explicit close must never resume: clear the saved session id first, and
+   // the chosen folder with it, so the next shell asks again.
    lsDel(LS_SESSION);
+   try { sessionStorage.removeItem(LS_FOLDER); } catch (_) {}
+   selectedCwd = null;
    currentSessionId = null;
 
    if (reconnectTimer) {
@@ -1243,6 +1376,9 @@
 
   // ── Wire up ──────────────────────────────────────────────────────────────────
   buildThemeOptions();
+  // Where the visible screen is once a keyboard covers part of it; sets
+  // --vv-height / --vv-top and body.keyboard-open / body.typing-mode.
+  trackViewport({ onChange: () => scheduleFit(40) });
   buildKeyBars();
   applyStyle(lsGet(LS_STYLE, DEFAULT_STYLE));
   applyTheme(lsGet(LS_THEME, DEFAULT_THEME));
@@ -1346,7 +1482,14 @@
     // can gate per-device (desktop-palette, haptic-keys, split-view, etc.).
     get device() { return document.body.dataset.device || detectDevice(); },
     sendData: (data) => { if (sendInputFn) sendInputFn(data); },
+    // Paste for the person. Take pasteTarget() when they ask, before waiting
+    // on the clipboard; paste() refuses if the terminal has changed since.
+    pasteTarget: () => pasteTargetNow(),
+    paste: (text, target) => pasteInto(text, target),
     fit: () => scheduleFit(),
+    // The on-screen keys, and a way for a feature to add one of its own.
+    get deck() { return deck; },
+    addDeckKey,
     toast: (msg, type = 'info') => __showToast(msg, type),
     onTermReady,
     storage: {
@@ -1379,7 +1522,7 @@
   const FEATURE_MODULES = [
     'theme-system', 'keyboard-shortcuts', 'history-undo', 'autosave',
     'recent-commands', 'search', 'command-palette', 'toast-status',
-    'osc-bridge', 'links', 'zoom', 'keybar-config', 'voice-input', 'session-manager',
+    'osc-bridge', 'links', 'zoom', 'voice-input', 'session-manager',
     'status-metrics', 'export', 'clipboard', 'snippets', 'fontsize',
     'wake-fullscreen', 'desktop-palette', 'file-drop', 'floating-palette',
     'haptic-keys', 'keepalive', 'multi-window-sync', 'phone-landscape-focus',
@@ -1437,16 +1580,22 @@
    // Test hooks for the key bar + resume.
    detectDevice,
    visibleKeyBar: () => {
-    const d = document.body.dataset.device;
-    if (d === 'iphone') return $('#keybarIphone');
-    if (d === 'ipad') return $('#keybarIpad');
-    return null;
+    const mount = $('#inputDeck');
+    return mount && mount.offsetParent !== null ? mount : null;
    },
    keyCount: () => {
-    const bar = (document.body.dataset.device === 'iphone' ? $('#keybarIphone') : $('#keybarIpad'));
-    return bar ? bar.querySelectorAll('.kb-key').length : 0;
+    const mount = $('#inputDeck');
+    return mount && mount.offsetParent !== null ? mount.querySelectorAll('.deck-key').length : 0;
    },
-   savedSession: () => lsGet(LS_SESSION, null)
+   // The on-screen keys, and a way for a feature to add one of its own.
+   get deck() { return deck; },
+   addDeckKey,
+   savedSession: () => lsGet(LS_SESSION, null),
+   get launchTool() { return LAUNCH_TOOL; },
+   get folder() { return selectedCwd; },
+   // What the terminal is showing, for tests.
+   dimensions: () => (term ? { cols: term.cols, rows: term.rows } : null),
+   text: () => terminalText()
   };
  </script>
  <script>
